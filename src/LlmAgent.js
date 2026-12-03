@@ -1,6 +1,6 @@
 /**
  * LlmAgent.js
- * [Production Release v2.1.1] - Gemini Decisions API Dynamic Model & Thinking Router Edition
+ * [Production Release v2.1.2] - Gemini Decisions API Dynamic Model & Thinking Router Edition
  *
  * @description
  * An elite, highly optimized autonomous orchestrator agent designed specifically for
@@ -192,7 +192,7 @@ var LlmAgent = class LlmAgent {
   getModelRoutingConfig() {
     if (typeof GeminiDecisionsRouter !== "function") {
       return {
-        version: "2.1.1",
+        version: "2.1.2",
         activeMode: "fixed",
         configuredModel: this.model,
         warnings: ["GeminiDecisionsRouter is not loaded; running in fixed mode."],

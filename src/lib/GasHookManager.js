@@ -2,7 +2,7 @@ var gasGlobalContext = this;
 
 /**
  * GasHookManager.js
- * [Production Release v1.4.3]
+ * [Production Release v1.4.4]
  *
  * @description
  * A robust, extensible Hooks System engine for GASADK to register, match, execute,

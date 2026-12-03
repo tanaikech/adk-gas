@@ -51,9 +51,9 @@ At the core of GASADK is the **LlmAgent**, powered by the **Planner-Executor-Syn
 
 ---
 
-## ⚙️ GASADK Workflow Architecture (v2.1.1)
+## ⚙️ GASADK Workflow Architecture (v2.1.2)
 
-The execution lifecycle of `LlmAgent` is rigorously compartmentalized to survive Google Apps Script's 6-minute limit and 9KB `PropertiesService` cap. The diagram below reflects **GASADK v2.1.1**, including **Gemini Decisions API (`gemini-decision-1`) Dynamic Model & Thinking Routing** across all LLM phases (Planner, Direct Mode, Task/SubAgent/MCP/A2A, Synthesis), the Hooks lifecycle, **Hybrid Direct Mode**, **Official Google Workspace MCP** integration with handshake caching, **HITL `suspend`/`resume`** with compressed chunked state persistence, and cumulative token quota safeguards.
+The execution lifecycle of `LlmAgent` is rigorously compartmentalized to survive Google Apps Script's 6-minute limit and 9KB `PropertiesService` cap. The diagram below reflects **GASADK v2.1.2**, including **Gemini Decisions API (`gemini-decision-1`) Dynamic Model & Thinking Routing** across all LLM phases (Planner, Direct Mode, Task/SubAgent/MCP/A2A, Synthesis), the Hooks lifecycle, **Hybrid Direct Mode**, **Official Google Workspace MCP** integration with handshake caching, **HITL `suspend`/`resume`** with compressed chunked state persistence, and cumulative token quota safeguards.
 
 ```mermaid
 flowchart TD
@@ -1342,8 +1342,9 @@ function exampleWorkspaceMcpDirectMode() {
   - **Per-Generation Routing Logs & Cross-Library Propagation**:
     - Emits `[ModelRouting] role=... | mode=... | model=... | thinking=... | reason=...` logs on every generation call and exposes `agent.getRoutingHistory()`.
     - Propagated routing across `LlmAgent`, `SubAgent`, `MCPApp`, `A2AApp`, `MCPA2Aserver` (with `allowClientRoutingHints: false` security boundary), `FileSearchApp`, and `GeminiWithFiles`, fixed `generationConfig` forwarding on Native/Skill/Built-in tasks, and synchronized code + READMEs across all 5 standalone repositories.
-  - **Core Fixes, Google Tasks MCP Preset & Security Hardening (December 3, 2026)**:
-    - Fixed `GasHookManager._parseHooksConfig()` (`src/lib/GasHookManager.js` & `dist/GASADK.js`) to preserve inline `handler` / `function` callbacks in both nested and flat event-keyed object hook configurations (previously only array-form `hooks` preserved inline handlers).
+- v2.1.2 (December 3, 2026)
+  - **Core Fixes, Google Tasks MCP Preset & Security Hardening**:
+    - Fixed `GasHookManager._parseHooksConfig()` (`src/lib/GasHookManager.js` v1.4.4 & `dist/GASADK.js`) to preserve inline `handler` / `function` callbacks in both nested and flat event-keyed object hook configurations (previously only array-form `hooks` preserved inline handlers).
     - Added Google Tasks (`"tasks"` → `https://tasksmcp.googleapis.com/mcp`) to `LlmAgent.createWorkspaceMcpServers()` (`src/LlmAgent.js` & `dist/GASADK.js`) so all 8 GA Google Workspace MCP servers are supported out of the box, and updated JSDoc to recommend passing an AI-agent OAuth 2.0 `options.token`.
     - Updated Section 8 (Official Google Workspace MCP Servers) with the GA AI-agent OAuth 2.0 client requirement (`OAuth2 for Apps Script` with `.setLock(LockService.getUserLock())` to prevent concurrent refresh race conditions) and defense-in-depth guidance for pairing Drive MCP `create_file` with a Fail-Closed `AfterTool` hook allowlist on hybrid native cleanup tools.
 
