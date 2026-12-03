@@ -816,7 +816,12 @@ For the full implementation script and a beginner-friendly setup guide, see:
 
 ### 8. Using Official Google Workspace MCP Servers (GA — November 2026)
 
-Google's official hosted **Google Workspace MCP servers** are now **Generally Available (GA)** ([Official Google Workspace Updates Announcement](https://workspaceupdates.googleblog.com/2026/11/mcp-servers-cli-standardized-usage-tiers-now-available.html)). With **GASADK v2.1.0+**, you can connect Google Apps Script directly to Google's remote Workspace MCP servers using `ScriptApp.getOAuthToken()` without deploying any proxy server.
+Google's official hosted **Google Workspace MCP servers** are now **Generally Available (GA)** ([Official Google Workspace Updates Announcement](https://workspaceupdates.googleblog.com/2026/11/mcp-servers-cli-standardized-usage-tiers-now-available.html)). With **GASADK v2.1.0+**, you can connect Google Apps Script directly to Google's remote Workspace MCP servers without deploying any proxy server.
+
+> [!IMPORTANT]
+> **OAuth 2.0 Requirement for GA Workspace MCP Servers**: Google requires every user-delegated OAuth 2.0 client calling remote Workspace MCP endpoints to have **Use this client for an AI-powered agent** enabled in Google Cloud Console ([Official Configuration Guide](https://developers.google.com/workspace/guides/configure-mcp-servers)). Because Apps Script's built-in `ScriptApp.getOAuthToken()` always mints tokens from Apps Script's default internal client (which cannot carry that flag), newly created projects and personal Gmail setups should use the **[OAuth2 for Apps Script](https://github.com/googleworkspace/apps-script-oauth2)** library (`1B7FSrk5Zi6L1rSxxTDgDEUsPzlukDsi4KGuTMorsTQHhGBzBkMun4iDF`) backed by a dedicated Web application OAuth 2.0 client with **Use this client for an AI-powered agent** checked, `.setLock(LockService.getUserLock())` configured (matching `UserProperties`/`UserCache` to prevent concurrent token-refresh race conditions), and `access_type: "offline"` + `prompt: "consent"` enabled. Pass the resulting token via `LlmAgent.createWorkspaceMcpServers(["drive"], { mode: "v1self", token })`.
+>
+> **Defense-in-Depth for Hybrid Native Cleanup Tools**: When pairing Drive MCP (`create_file`) with a native Drive API v3 cleanup tool (e.g., `trash_spreadsheet`), keep in mind that `drive.file` persists across runs for all files previously created by the same OAuth client. Register a flat array-form GASADK `AfterTool` hook (`matcher: "create_file"`, checking `input?.source === "mcp_server"`) to capture created file IDs in an external closure `Set`, and verify `createdFileIds.has(fileId)` (Fail-Closed) before issuing any destructive `PATCH` request.
 
 #### Available Official Google Workspace MCP Endpoints
 
@@ -1337,5 +1342,7 @@ function exampleWorkspaceMcpDirectMode() {
   - **Per-Generation Routing Logs & Cross-Library Propagation**:
     - Emits `[ModelRouting] role=... | mode=... | model=... | thinking=... | reason=...` logs on every generation call and exposes `agent.getRoutingHistory()`.
     - Propagated routing across `LlmAgent`, `SubAgent`, `MCPApp`, `A2AApp`, `MCPA2Aserver` (with `allowClientRoutingHints: false` security boundary), `FileSearchApp`, and `GeminiWithFiles`, fixed `generationConfig` forwarding on Native/Skill/Built-in tasks, and synchronized code + READMEs across all 5 standalone repositories.
+  - **Documentation & Security Hardening Notes (December 3, 2026)**:
+    - Updated Section 8 (Official Google Workspace MCP Servers) with the GA AI-agent OAuth 2.0 client requirement (`OAuth2 for Apps Script` with `.setLock(LockService.getUserLock())` to prevent concurrent refresh race conditions) and defense-in-depth guidance for pairing Drive MCP `create_file` with a Fail-Closed `AfterTool` hook allowlist on hybrid native cleanup tools.
 
 [TOP](#gasadk-agent-development-kit-for-google-apps-script)
