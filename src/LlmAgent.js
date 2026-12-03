@@ -124,7 +124,9 @@ var LlmAgent = class LlmAgent {
 
   /**
    * Convenience helper to build official Google Workspace MCP Server configurations.
-   * Supports: "drive", "gmail", "docs", "sheets", "slides", "calendar", "chat".
+   * Supports all 8 GA endpoints: "drive", "gmail", "docs", "sheets", "slides", "calendar", "chat", "tasks".
+   * For GA Workspace MCP servers, pass an OAuth 2.0 bearer token (`options.token`) obtained from
+   * an AI-agent-enabled OAuth client (e.g., via OAuth2 for Apps Script with `.setLock(LockService.getUserLock())`).
    *
    * @param {string[]} [services=["drive"]] - Workspace service identifiers.
    * @param {Object} [options={}] - { mode: "v1" | "v1self", token: string }
@@ -139,6 +141,7 @@ var LlmAgent = class LlmAgent {
       slides: "https://slidesmcp.googleapis.com/mcp",
       calendar: "https://calendarmcp.googleapis.com/mcp",
       chat: "https://chatmcp.googleapis.com/mcp",
+      tasks: "https://tasksmcp.googleapis.com/mcp",
     };
     const mode = options.mode === "v1self" ? "v1self" : "v1";
     const token =
