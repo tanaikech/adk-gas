@@ -4482,20 +4482,65 @@ var GeminiWithFiles = class GeminiWithFiles {
         }
       }
 
-      if ([500, 502, 503, 429].includes(code) && retry > 0) {
+      const httpErrorRetries = Number(object._httpErrorRetries || 0);
+      if ([500, 502, 503, 504, 429].includes(code) && retry > 0 && httpErrorRetries < 2) {
+        let retryModel = normActiveModel;
+        let retryGenConfig = activeGenConfig;
+        let retryDecision = routingDecision;
+
+        // If a heavyweight frontierMax model hits 503/504, step down to frontierFast (MEDIUM) to prevent repeated GAS hangs
+        if (
+          [503, 504].includes(code) &&
+          typeof GeminiDecisionsRouter === "function"
+        ) {
+          const cfgStep = GeminiDecisionsRouter.normalizeRoutingConfig(this.modelRouting);
+          const frontierMaxModel = GeminiDecisionsRouter.normalizeModelName(
+            cfgStep.modelPool.frontierMax || "models/gemini-4-carbon",
+          );
+          if (cfgStep.mode !== "fixed" && normActiveModel === frontierMaxModel) {
+            const stepDownModel = GeminiDecisionsRouter.normalizeModelName(
+              cfgStep.modelPool.frontierFast || "models/gemini-4-argon",
+            );
+            const normStep = GeminiDecisionsRouter.normalizeThinkingConfig(
+              stepDownModel,
+              "MEDIUM",
+              activeGenConfig,
+              cfgStep.modelCatalog,
+              { allowXHighInGas: cfgStep.allowXHighInGas },
+            );
+            retryModel = stepDownModel;
+            retryGenConfig = normStep.generationConfig;
+            retryDecision = {
+              ...(routingDecision || {}),
+              model: stepDownModel,
+              thinkingLevel: normStep.resolvedThinkingLevel,
+              thinkingConfig: normStep.generationConfig.thinkingConfig || null,
+              reason: `frontier_timeout_stepdown(${normActiveModel}->${stepDownModel}, HTTP ${code})`,
+              fallbackReason: `HTTP ${code} on ${normActiveModel}`,
+            };
+            if (cfgStep.logRouting !== false) {
+              const msg = GeminiDecisionsRouter.formatLogMessage(retryDecision);
+              if (typeof this.onRoutingLog === "function") this.onRoutingLog(msg, retryDecision);
+              else console.log(msg);
+            }
+          }
+        }
+
         console.warn(
-          `[GeminiWithFiles] Caught HTTP ${code}. Retrying in 3 seconds...`,
+          `[GeminiWithFiles] Caught HTTP ${code} (attempt ${httpErrorRetries + 1}/2). Retrying in 3 seconds with ${retryModel}...`,
         );
         Utilities.sleep(3000);
-        return this.generateContent(
+        return this.generateContentInternal(
           {
             q,
             jsonSchema,
             parts,
             _routingResolved: true,
-            _pinnedModel: normActiveModel,
-            _pinnedGenConfig: activeGenConfig,
-            _pinnedRoutingDecision: routingDecision,
+            _paidFallbackAttempted: object._paidFallbackAttempted,
+            _httpErrorRetries: httpErrorRetries + 1,
+            _pinnedModel: retryModel,
+            _pinnedGenConfig: retryGenConfig,
+            _pinnedRoutingDecision: retryDecision,
           },
           retry,
         );
@@ -4956,6 +5001,7 @@ var GeminiWithFiles = class GeminiWithFiles {
       "properties",
       "required",
       "anyOf",
+      "oneOf",
       "minimum",
       "maximum",
       "pattern",
@@ -4996,7 +5042,7 @@ var GeminiWithFiles = class GeminiWithFiles {
         if (sanitizedItems !== undefined) {
           cleaned.items = sanitizedItems;
         }
-      } else if (k === "anyOf" && Array.isArray(v)) {
+      } else if ((k === "anyOf" || k === "oneOf") && Array.isArray(v)) {
         const sanitizedAnyOf = v
           .map((item) => this._sanitizeToolParameters(item, false))
           .filter((item) => item !== undefined);
@@ -5013,6 +5059,12 @@ var GeminiWithFiles = class GeminiWithFiles {
         (rk) => Object.prototype.hasOwnProperty.call(cleaned.properties, rk),
       );
       if (cleaned.required.length === 0) delete cleaned.required;
+    }
+
+    // OpenAPI 3.0 / Gemini API requires every array schema (including 2D arrays like Sheets MCP update_formulas)
+    // to define a non-empty `items` schema.
+    if (String(cleaned.type || "").toLowerCase() === "array" && !cleaned.items) {
+      cleaned.items = { type: "string" };
     }
 
     if (
@@ -5305,8 +5357,8 @@ var GeminiDecisionsRouter =
               max_capability_override: {
                 default: { tier: "frontierFast", thinkingLevel: "MEDIUM" },
                 withTools: { tier: "frontierFast", thinkingLevel: "MEDIUM" },
-                synthesizer: { tier: "frontierMax", thinkingLevel: "HIGH" },
-                direct: { tier: "frontierMax", thinkingLevel: "HIGH" },
+                synthesizer: { tier: "frontierMax", thinkingLevel: "MEDIUM" },
+                direct: { tier: "frontierMax", thinkingLevel: "MEDIUM" },
               },
             },
             quality: {
@@ -5330,14 +5382,14 @@ var GeminiDecisionsRouter =
               frontier: {
                 default: { tier: "frontierFast", thinkingLevel: "MEDIUM" },
                 withTools: { tier: "frontierFast", thinkingLevel: "MEDIUM" },
-                synthesizer: { tier: "frontierMax", thinkingLevel: "HIGH" },
-                direct: { tier: "frontierMax", thinkingLevel: "HIGH" },
+                synthesizer: { tier: "frontierMax", thinkingLevel: "MEDIUM" },
+                direct: { tier: "frontierMax", thinkingLevel: "MEDIUM" },
               },
               max_capability_override: {
                 default: { tier: "frontierFast", thinkingLevel: "MEDIUM" },
                 withTools: { tier: "frontierFast", thinkingLevel: "MEDIUM" },
-                synthesizer: { tier: "frontierMax", thinkingLevel: "HIGH" },
-                direct: { tier: "frontierMax", thinkingLevel: "HIGH" },
+                synthesizer: { tier: "frontierMax", thinkingLevel: "MEDIUM" },
+                direct: { tier: "frontierMax", thinkingLevel: "MEDIUM" },
               },
             },
           };
@@ -8950,12 +9002,30 @@ var MCPApp = class MCPApp {
           console.log(compiledMessage);
           break; // Stop sequential pipeline entirely
         } else if (res.handler === "without_function") {
-          const compiledMessage =
-            typeof res.result === "string"
-              ? res.result
-              : JSON.stringify(res.result);
-          generationResults.push(compiledMessage);
-          break; // Stop sequential pipeline entirely
+          let compiledMessage = "";
+          if (typeof res.result === "string") {
+            compiledMessage = res.result;
+          } else if (res.result !== undefined && res.result !== null) {
+            compiledMessage = JSON.stringify(res.result);
+          } else {
+            // Fallback: extract the most recent tool functionResponse from history if model omitted `response`
+            const hist = geminiExecutor.history || [];
+            for (let hi = hist.length - 1; hi >= 0; hi--) {
+              const fr = (hist[hi]?.parts || []).find((pt) => pt && pt.functionResponse);
+              if (fr && fr.functionResponse?.response) {
+                compiledMessage = JSON.stringify(fr.functionResponse.response);
+                break;
+              }
+            }
+          }
+          if (compiledMessage) {
+            generationResults.push(compiledMessage);
+          }
+          // Only halt the entire pipeline when the planned step itself was `without_function`;
+          // for normal tool steps (e.g., update_formulas -> get_values), continue to the next step.
+          if (name === "without_function") {
+            break;
+          }
         }
       } else if (res) {
         console.log(
@@ -8983,6 +9053,7 @@ var MCPApp = class MCPApp {
     }
 
     let finalOutputs = generationResults.flatMap((output) => {
+      if (output === undefined || output === null || output === "") return [];
       if (output?.type === "text") return output.text;
       if (typeof output === "string") return output;
       if (output?.data) {
@@ -8996,9 +9067,10 @@ var MCPApp = class MCPApp {
           `Attachment payload successfully loaded (MIME type: ${output.mimeType}).`,
         ];
       }
-      return [
-        "System Warning: Received a file attachment signature, but content payload was missing.",
-      ];
+      if (typeof output === "object") {
+        return [JSON.stringify(output)];
+      }
+      return [String(output)];
     });
 
     const standardTextResults = finalOutputs.filter(
